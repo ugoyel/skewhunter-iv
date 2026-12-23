@@ -11,6 +11,11 @@ DJ's phone and the karaoke mic are real audio streams and still need the DJ's Wi
 - Runs on Cloudflare's **free plan** (Workers + SQLite Durable Objects with WebSocket hibernation).
 - Tests: `node --test hearby/relay/test/*.test.mjs`.
 
+**Live:** `https://hearby-relay.hearby-party.workers.dev` (set in `android/gradle.properties`).
+To update it after changing `src/worker.js` or the guest page, run the workflow below, or build
+`dist/worker.js` with `node bundle.mjs` (the relay with the guest page packed inside) and upload it
+through the Cloudflare API as module `worker.js` with a `PARTY` Durable Object binding (class `Party`).
+
 ## One-time setup (about 10 minutes)
 
 1. Create a free account at <https://dash.cloudflare.com/sign-up>. Open **Workers & Pages** once and

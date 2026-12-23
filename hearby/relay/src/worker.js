@@ -17,6 +17,22 @@ const MAX_GUESTS = 64;
 const MAX_MESSAGE = 16 * 1024;
 const CODE = /^[a-z0-9]{6,16}$/;
 const FORGET_AFTER_MS = 24 * 3600 * 1000;
+// The guest page, gzipped and base64: filled in by bundle.mjs when the relay is deployed without
+// static assets (e.g. through the API). Empty here: then the ASSETS binding serves it.
+const PAGES = {};
+const TYPES = { 'index.html': 'text/html; charset=utf-8', 'hearby-web.js': 'text/javascript; charset=utf-8' };
+const unpacked = {};
+
+async function page(name, request, env) {
+  if (PAGES[name]) {
+    if (!unpacked[name]) {
+      const bytes = Uint8Array.from(atob(PAGES[name]), (c) => c.charCodeAt(0));
+      unpacked[name] = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }
+    return new Response(unpacked[name], { headers: { 'content-type': TYPES[name], 'cache-control': 'no-cache' } });
+  }
+  return env.ASSETS.fetch(new Request(new URL(name === 'index.html' ? '/' : '/' + name, request.url), request));
+}
 
 export default {
   async fetch(request, env) {
@@ -28,10 +44,10 @@ export default {
       return party.fetch(request);
     }
     if (parts[0] === 'p' && parts.length === 2 && CODE.test(parts[1])) {
-      return env.ASSETS.fetch(new Request(new URL('/', url), request)); // index.html
+      return page('index.html', request, env);
     }
     if (parts.length >= 1 && parts[parts.length - 1] === 'hearby-web.js') {
-      return env.ASSETS.fetch(new Request(new URL('/hearby-web.js', url), request));
+      return page('hearby-web.js', request, env);
     }
     if (parts.length === 0) return new Response('Hearby relay is running.', { headers: { 'content-type': 'text/plain' } });
     return new Response('Not found', { status: 404 });
