@@ -106,8 +106,9 @@ fun RideDetailScreen(nav: NavHostController, rideId: Long, fromName: String, toN
     val d = detail
 
     Scaffold(
+        containerColor = CsTheme.colors.surfaceAlt,
         topBar = {
-            BackTopBar("", { nav.popBackStack() }) {
+            BackTopBar("Ride details", { nav.popBackStack() }) {
                 if (d != null) IconButton(onClick = { shareRide(context, d) }) { Icon(Icons.Default.Share, "Share", tint = BrandBlue) }
             }
         },
@@ -120,131 +121,141 @@ fun RideDetailScreen(nav: NavHostController, rideId: Long, fromName: String, toN
             return@Scaffold
         }
         val booking = d.myBooking
-        val (board, alight) = when {
-            booking != null -> segmentFor(d.points, booking.fromCity, booking.toCity)
-            fromName.isNotBlank() -> segmentFor(d.points, fromName, toName)
-            else -> 0 to d.points.lastIndex
-        }
+        val (board, alight, _) = segmentPrice(d, fromName, toName)
         val segKm = d.points[alight].km - d.points[board].km
-        val price = Pricing.segmentPrice(d.ride.pricePerSeat, segKm, d.ride.distanceKm)
-        val passengers = booking?.seats ?: seats
+        val segMin = d.points[alight].minutes - d.points[board].minutes
 
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Text(
-                Fmt.dayLong(d.points[board].timeAt(d.ride.departureAt)),
-                style = MaterialTheme.typography.headlineMedium,
-                color = CsTheme.colors.heading,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (d.ride.status == "CANCELLED") {
-                InfoBanner("This ride has been cancelled by the driver.", Icons.Default.Cancel, CsTheme.colors.danger, Modifier.padding(horizontal = 20.dp))
-                Spacer(Modifier.height(8.dp))
+                InfoBanner("This ride has been cancelled by the driver.", Icons.Default.Cancel, CsTheme.colors.danger)
             }
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+
+            // Trip
+            SectionCard(
+                title = Fmt.dayLong(d.points[board].timeAt(d.ride.departureAt)),
+                subtitle = "${Fmt.duration(segMin)} · $segKm km",
+                icon = Icons.Default.Event,
+            ) {
                 Itinerary(d.points, d.ride.departureAt, board, alight, onPointClick = { nav.navigate(Routes.map(d.ride.id)) })
-            }
-            Row(Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(4.dp))
                 LinkText("See the route on the map", { nav.navigate(Routes.map(d.ride.id)) })
             }
-            ThickDivider()
-            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Total price for $passengers passenger${if (passengers > 1) "s" else ""}",
-                    style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading, modifier = Modifier.weight(1f),
-                )
-                Text(Fmt.rupees(price * passengers), style = MaterialTheme.typography.headlineSmall, color = CsTheme.colors.heading)
-            }
-            ThickDivider()
-            Row(
-                Modifier.fillMaxWidth().clickable { nav.navigate(Routes.user(d.driver.id)) }.padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(d.driver.displayName, style = MaterialTheme.typography.titleLarge, color = CsTheme.colors.heading)
-                    RatingInline(d.driverRating, d.driverRatingCount)
-                }
-                Avatar(d.driver, 56.dp, showVerified = true)
-                Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
-            }
-            if (d.driver.idVerified) DetailRow(Icons.Default.Verified, "Verified profile", BrandBlue)
-            if (d.ride.comment.isNotBlank()) {
-                Text(
-                    "“${d.ride.comment}”",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontStyle = FontStyle.Italic,
-                    color = CsTheme.colors.heading,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(CsTheme.colors.surfaceAlt).padding(14.dp),
-                )
-            }
-            if (d.ride.instantBooking) DetailRow(Icons.Default.Bolt, "Your booking will be confirmed instantly")
-            else DetailRow(Icons.Default.HourglassTop, "Your booking won't be confirmed until the driver approves your request")
-            if (d.ride.maxTwoInBack) DetailRow(Icons.Default.AirlineSeatReclineNormal, "Max. 2 in the back")
-            if (d.ride.womenOnly) DetailRow(Icons.Default.Woman, "Women only ride", Color(0xFFD63384))
-            DetailRow(
-                if (d.driver.smoking == 0) Icons.Default.SmokeFree else Icons.Default.SmokingRooms,
-                PrefLabels.smoking[d.driver.smoking.coerceIn(0, 2)],
-            )
-            DetailRow(Icons.Default.Pets, PrefLabels.pets[d.driver.pets.coerceIn(0, 2)])
-            DetailRow(if (d.driver.music == 0) Icons.Default.MusicOff else Icons.Default.MusicNote, PrefLabels.music[d.driver.music.coerceIn(0, 2)])
-            DetailRow(Icons.Default.RecordVoiceOver, PrefLabels.chattiness[d.driver.chattiness.coerceIn(0, 2)])
-            d.car?.let { car ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DirectionsCar, null, tint = CsTheme.colors.subtle)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(car.title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
-                        Text("${car.color} · ${car.bodyType} · ${car.fuel}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
-                    }
-                    Box(Modifier.size(18.dp).clip(CircleShape).background(CarCatalog.colorOf(car.color)).then(Modifier.background(Color.Transparent)))
-                }
-            }
-            if (!d.isMine && d.myBooking?.status == "CONFIRMED" && d.driver.phone.isNotBlank()) {
-                ThinDivider(Modifier.padding(horizontal = 20.dp))
-                MenuRow(
-                    "Call ${d.driver.firstName} · ${d.driver.phone}",
-                    icon = Icons.Default.Call,
-                    titleColor = BrandBlue,
-                    onClick = { dial(context, d.driver.phone) },
-                )
-            }
-            if (!d.isMine) {
-                ThinDivider(Modifier.padding(horizontal = 20.dp))
-                MenuRow(
-                    "Contact ${d.driver.firstName}",
-                    icon = Icons.Default.ChatBubbleOutline,
-                    titleColor = BrandBlue,
-                    onClick = { vm.contact(d.driver.id, d.ride.id) { nav.navigate(Routes.chat(it)) } },
-                )
-            }
-            ThickDivider()
-            SectionTitle("Passengers")
-            if (d.passengers.isEmpty()) {
-                Text("No passengers yet — be the first!", color = CsTheme.colors.subtle, modifier = Modifier.padding(horizontal = 20.dp))
-            }
-            d.passengers.forEach { p ->
+
+            // Driver
+            SectionCard(title = "Your driver", icon = Icons.Default.Person) {
                 Row(
-                    Modifier.fillMaxWidth().clickable { nav.navigate(Routes.user(p.user.id)) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { nav.navigate(Routes.user(d.driver.id)) }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Avatar(d.driver, 56.dp, showVerified = true)
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.user.displayName, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
-                        Text("${p.booking.fromCity} → ${p.booking.toCity}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                        Text(d.driver.displayName, style = MaterialTheme.typography.titleLarge, color = CsTheme.colors.heading)
+                        RatingInline(d.driverRating, d.driverRatingCount)
+                        if (d.driver.idVerified) {
+                            Spacer(Modifier.height(4.dp))
+                            Tag("Verified profile", BrandBlue, Icons.Default.Verified)
+                        }
                     }
-                    Avatar(p.user, 40.dp)
+                    Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
+                }
+                if (d.ride.comment.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "\u201C${d.ride.comment}\u201D",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontStyle = FontStyle.Italic,
+                        color = CsTheme.colors.heading,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CsTheme.colors.surfaceAlt).padding(14.dp),
+                    )
+                }
+                if (!d.isMine) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { vm.contact(d.driver.id, d.ride.id) { nav.navigate(Routes.chat(it)) } },
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            shape = RoundedCornerShape(50),
+                        ) {
+                            Icon(Icons.Default.ChatBubbleOutline, null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Message ${d.driver.firstName}", color = BrandBlue, maxLines = 1)
+                        }
+                        if (booking?.status == "CONFIRMED" && d.driver.phone.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { dial(context, d.driver.phone) },
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Icon(Icons.Default.Call, null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Call", color = BrandBlue)
+                            }
+                        }
+                    }
                 }
             }
-            Text(
-                "${d.seatsLeft.coerceAtLeast(0)} of ${d.ride.seatsTotal} seats available",
-                style = MaterialTheme.typography.bodyMedium,
-                color = CsTheme.colors.subtle,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            ThickDivider()
-            if (!d.isMine) {
-                MenuRow("Report this ride", icon = Icons.Default.Flag, titleColor = CsTheme.colors.danger, onClick = { showReport = true })
+
+            // Ride rules
+            SectionCard(title = "About this ride", icon = Icons.Default.Info) {
+                if (d.ride.instantBooking) FeatureLine(Icons.Default.Bolt, "Instant booking: your seat is confirmed right away")
+                else FeatureLine(Icons.Default.HourglassTop, "The driver approves each booking request")
+                FeatureLine(Icons.Default.EventSeat, "${d.seatsLeft.coerceAtLeast(0)} of ${d.ride.seatsTotal} seats available")
+                if (d.ride.maxTwoInBack) FeatureLine(Icons.Default.AirlineSeatReclineNormal, "Max. 2 in the back")
+                if (d.ride.womenOnly) FeatureLine(Icons.Default.Woman, "Women only ride", Color(0xFFD63384))
+                d.car?.let { car ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.DirectionsCar, null, tint = CsTheme.colors.subtle, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(car.title, style = MaterialTheme.typography.bodyLarge, color = CsTheme.colors.heading)
+                            Text("${car.color} · ${car.bodyType} · ${car.fuel}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                        }
+                        Box(Modifier.size(18.dp).clip(CircleShape).background(CarCatalog.colorOf(car.color)))
+                    }
+                }
             }
-            Spacer(Modifier.height(24.dp))
+
+            // Preferences
+            SectionCard(title = "${d.driver.firstName}'s preferences", icon = Icons.Default.Tune) {
+                FeatureLine(Icons.Default.RecordVoiceOver, PrefLabels.chattiness[d.driver.chattiness.coerceIn(0, 2)])
+                FeatureLine(if (d.driver.music == 0) Icons.Default.MusicOff else Icons.Default.MusicNote, PrefLabels.music[d.driver.music.coerceIn(0, 2)])
+                FeatureLine(if (d.driver.smoking == 0) Icons.Default.SmokeFree else Icons.Default.SmokingRooms, PrefLabels.smoking[d.driver.smoking.coerceIn(0, 2)])
+                FeatureLine(Icons.Default.Pets, PrefLabels.pets[d.driver.pets.coerceIn(0, 2)])
+            }
+
+            // Passengers
+            SectionCard(
+                title = "Passengers",
+                subtitle = if (d.passengers.isEmpty()) null else "${d.passengers.sumOf { it.booking.seats }} seat(s) booked",
+                icon = Icons.Default.Group,
+            ) {
+                if (d.passengers.isEmpty()) {
+                    Text("No passengers yet — be the first!", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+                }
+                d.passengers.forEach { p ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { nav.navigate(Routes.user(p.user.id)) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(p.user, 40.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(p.user.displayName, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
+                            Text("${p.booking.fromCity} → ${p.booking.toCity}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
+                    }
+                }
+            }
+
+            if (!d.isMine) {
+                LinkText("Report this ride", { showReport = true }, Modifier.align(Alignment.CenterHorizontally), color = CsTheme.colors.danger)
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -261,13 +272,16 @@ fun RideDetailScreen(nav: NavHostController, rideId: Long, fromName: String, toN
     if (showReport) ReportDialog(onDismiss = { showReport = false }, onReport = { vm.report(it) })
 }
 
-@Composable
-private fun DetailRow(icon: ImageVector, text: String, tint: Color = CsTheme.colors.subtle) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint)
-        Spacer(Modifier.width(16.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = CsTheme.colors.heading)
+/** Boarding index, alighting index and per-seat price for the part of the ride the passenger travels. */
+private fun segmentPrice(d: RideDetail, fromName: String, toName: String): Triple<Int, Int, Int> {
+    val booking = d.myBooking
+    val (board, alight) = when {
+        booking != null -> segmentFor(d.points, booking.fromCity, booking.toCity)
+        fromName.isNotBlank() -> segmentFor(d.points, fromName, toName)
+        else -> 0 to d.points.lastIndex
     }
+    val price = Pricing.segmentPrice(d.ride.pricePerSeat, d.points[alight].km - d.points[board].km, d.ride.distanceKm)
+    return Triple(board, alight, price)
 }
 
 @Composable
@@ -282,13 +296,15 @@ private fun RideBottomBar(
 ) {
     val booking = d.myBooking
     val past = d.ride.departureAt < System.currentTimeMillis()
-    Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.navigationBarsPadding().padding(16.dp)) {
-            when {
-                d.isMine -> PrimaryButton("Manage your ride", { nav.navigate(Routes.manage(d.ride.id)) }, icon = Icons.Default.Settings)
-                booking != null && (booking.status == "CONFIRMED" || booking.status == "PENDING") -> {
+    val price = segmentPrice(d, fromName, toName).third
+    val perSeatCaption = if (seats == 1) "per passenger" else "for $seats passengers"
+    when {
+        d.isMine -> StickyActionBar(Fmt.rupees(d.ride.pricePerSeat), "per seat · your ride", "Manage your ride", { nav.navigate(Routes.manage(d.ride.id)) }, icon = Icons.Default.Settings)
+        booking != null && (booking.status == "CONFIRMED" || booking.status == "PENDING") -> {
+            Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     InfoBanner(
-                        if (booking.status == "CONFIRMED") "Your booking is confirmed · ${booking.seats} seat${if (booking.seats > 1) "s" else ""} · ${Fmt.rupees(booking.total)}"
+                        if (booking.status == "CONFIRMED") "Booking confirmed · ${booking.seats} seat${if (booking.seats > 1) "s" else ""} · ${Fmt.rupees(booking.total)}"
                         else "Request sent — waiting for the driver to reply",
                         if (booking.status == "CONFIRMED") Icons.Default.CheckCircle else Icons.Default.HourglassTop,
                         if (booking.status == "CONFIRMED") CsTheme.colors.success else BrandBlue,
@@ -298,21 +314,30 @@ private fun RideBottomBar(
                         SecondaryButton("Cancel booking", onCancel, danger = true)
                     }
                 }
-                d.ride.status != "ACTIVE" -> InfoBanner("This ride is no longer available", Icons.Default.Block, CsTheme.colors.danger)
-                past -> InfoBanner("This ride has already departed", Icons.Default.History)
-                d.ride.womenOnly && viewer?.gender != "F" -> InfoBanner("This ride is for women only", Icons.Default.Woman)
-                d.seatsLeft < seats -> InfoBanner("Not enough seats left on this ride", Icons.Default.EventBusy, CsTheme.colors.danger)
-                else -> {
-                    val from = fromName.ifBlank { d.ride.fromCity }
-                    val to = toName.ifBlank { d.ride.toCity }
-                    PrimaryButton(
-                        if (d.ride.instantBooking) "Book" else "Request to book",
-                        { nav.navigate(Routes.book(d.ride.id, from, to, seats)) },
-                        icon = if (d.ride.instantBooking) Icons.Default.Bolt else Icons.Default.Send,
-                    )
-                }
             }
         }
+        d.ride.status != "ACTIVE" -> BarNotice("This ride is no longer available", Icons.Default.Block, CsTheme.colors.danger)
+        past -> BarNotice("This ride has already departed", Icons.Default.History, BrandBlue)
+        d.ride.womenOnly && viewer?.gender != "F" -> BarNotice("This ride is for women only", Icons.Default.Woman, BrandBlue)
+        d.seatsLeft < seats -> BarNotice("Not enough seats left on this ride", Icons.Default.EventBusy, CsTheme.colors.danger)
+        else -> {
+            val from = fromName.ifBlank { d.ride.fromCity }
+            val to = toName.ifBlank { d.ride.toCity }
+            StickyActionBar(
+                Fmt.rupees(price * seats),
+                perSeatCaption,
+                if (d.ride.instantBooking) "Book" else "Request to book",
+                { nav.navigate(Routes.book(d.ride.id, from, to, seats)) },
+                icon = if (d.ride.instantBooking) Icons.Default.Bolt else Icons.Default.Send,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BarNotice(text: String, icon: ImageVector, color: Color) {
+    Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface) {
+        Box(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) { InfoBanner(text, icon, color) }
     }
 }
 
@@ -443,24 +468,22 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
     val saved by vm.savedMethods.collectAsStateWithLifecycle()
     val d = vm.detail
     Scaffold(
+        containerColor = CsTheme.colors.surfaceAlt,
         topBar = { BackTopBar("Check your booking", { nav.popBackStack() }) },
         bottomBar = {
-            if (d != null) Surface(shadowElevation = 8.dp) {
-                Column(Modifier.navigationBarsPadding().padding(16.dp)) {
-                    vm.error?.let {
-                        Text(it, color = CsTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    PrimaryButton(
-                        when {
-                            vm.processing && vm.method != "CASH" -> "Processing payment…"
-                            d.ride.instantBooking -> "Book for ${Fmt.rupees(vm.subtotal + vm.fee)}"
-                            else -> "Send request · ${Fmt.rupees(vm.subtotal + vm.fee)}"
-                        },
-                        { vm.confirm { status -> nav.navigate(Routes.booked(rideId, status)) { popUpTo(Routes.RIDE) { inclusive = false } } } },
-                        loading = vm.processing,
-                    )
-                }
+            if (d != null) {
+                StickyActionBar(
+                    headline = Fmt.rupees(vm.subtotal + vm.fee),
+                    caption = "Total for ${vm.seats} seat${if (vm.seats > 1) "s" else ""}",
+                    button = when {
+                        vm.processing && vm.method != "CASH" -> "Paying…"
+                        d.ride.instantBooking -> "Book now"
+                        else -> "Send request"
+                    },
+                    onClick = { vm.confirm { status -> nav.navigate(Routes.booked(rideId, status)) { popUpTo(Routes.RIDE) { inclusive = false } } } },
+                    loading = vm.processing,
+                    top = if (vm.error != null) ({ InfoBanner(vm.error.orEmpty(), Icons.Default.ErrorOutline, CsTheme.colors.danger) }) else null,
+                )
             }
         },
     ) { padding ->
@@ -468,10 +491,12 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BrandBlue) }
             return@Scaffold
         }
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-            Text(Fmt.dayLong(d.points[vm.board].timeAt(d.ride.departureAt)), style = MaterialTheme.typography.headlineSmall, color = CsTheme.colors.heading, modifier = Modifier.padding(horizontal = 20.dp))
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.padding(horizontal = 20.dp)) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 1. Trip summary
+            SectionCard(title = Fmt.dayLong(d.points[vm.board].timeAt(d.ride.departureAt)), icon = Icons.Default.Event) {
                 MiniItinerary(
                     Fmt.time(d.points[vm.board].timeAt(d.ride.departureAt)),
                     Fmt.time(d.points[vm.alight].timeAt(d.ride.departureAt)),
@@ -479,32 +504,37 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
                     d.points[vm.board].city,
                     d.points[vm.alight].city,
                 )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(d.driver, 32.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Driven by ${d.driver.displayName}", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
-            }
-            ThickDivider()
-            SectionTitle("Seats")
-            Counter(vm.seats, { vm.seats = it }, 1, d.seatsLeft.coerceIn(1, 6), big = false)
-            Spacer(Modifier.height(8.dp))
-            ThickDivider()
-            SectionTitle("Price details")
-            PriceLine("${Fmt.rupees(vm.pricePerSeat)} × ${vm.seats} seat${if (vm.seats > 1) "s" else ""}", Fmt.rupees(vm.subtotal))
-            PriceLine("Service fee", Fmt.rupees(vm.fee))
-            ThinDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-            PriceLine("Total", Fmt.rupees(vm.subtotal + vm.fee), bold = true)
-            ThickDivider()
-            SectionTitle("Payment method")
-            if (saved.isNotEmpty()) {
-                saved.forEach { m ->
-                    ChoiceRow(m.label, (vm.method == m.type) && (vm.upiId == m.details || vm.cardNumber == m.details), { vm.useSaved(m) }, icon = if (m.type == "UPI") Icons.Default.QrCode2 else Icons.Default.CreditCard)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(d.driver, 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Driven by ${d.driver.displayName}", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle, modifier = Modifier.weight(1f))
+                    if (d.ride.instantBooking) Tag("Instant", BrandBlue, Icons.Default.Bolt) else Tag("On request", CsTheme.colors.warning, Icons.Default.HourglassTop)
                 }
-                ThinDivider(Modifier.padding(horizontal = 20.dp))
             }
-            Column(Modifier.padding(horizontal = 16.dp)) {
+
+            // 2. Seats
+            SectionCard(title = "Seats", subtitle = "${d.seatsLeft} available on this ride", icon = Icons.Default.EventSeat) {
+                Counter(vm.seats, { vm.seats = it }, 1, d.seatsLeft.coerceIn(1, 6), big = false)
+            }
+
+            // 3. Price
+            SectionCard(title = "Price details", icon = Icons.Default.ReceiptLong) {
+                KeyValueRow("${Fmt.rupees(vm.pricePerSeat)} × ${vm.seats} seat${if (vm.seats > 1) "s" else ""}", Fmt.rupees(vm.subtotal))
+                KeyValueRow("Service fee", Fmt.rupees(vm.fee))
+                ThinDivider(Modifier.padding(vertical = 6.dp))
+                KeyValueRow("Total", Fmt.rupees(vm.subtotal + vm.fee), emphasize = true)
+            }
+
+            // 4. Payment
+            SectionCard(title = "Payment method", icon = Icons.Default.Payments) {
+                if (saved.isNotEmpty()) {
+                    Text("Saved", style = MaterialTheme.typography.labelMedium, color = CsTheme.colors.subtle)
+                    saved.forEach { m ->
+                        ChoiceRow(m.label, (vm.method == m.type) && (vm.upiId == m.details || vm.cardNumber == m.details), { vm.useSaved(m) }, icon = if (m.type == "UPI") Icons.Default.QrCode2 else Icons.Default.CreditCard)
+                    }
+                    ThinDivider(Modifier.padding(vertical = 4.dp))
+                }
                 ChoiceRow("UPI", vm.method == "UPI", { vm.method = "UPI" }, subtitle = "GPay, PhonePe, Paytm, BHIM", icon = Icons.Default.QrCode2)
                 if (vm.method == "UPI") CsTextField(vm.upiId, { vm.upiId = it; vm.error = null }, "UPI ID (e.g. name@okaxis)", leading = Icons.Default.AlternateEmail, keyboardType = KeyboardType.Email)
                 ChoiceRow("Debit / credit card", vm.method == "CARD", { vm.method = "CARD" }, subtitle = "Visa, Mastercard, RuPay", icon = Icons.Default.CreditCard)
@@ -519,17 +549,18 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
                 }
                 ChoiceRow("Cash to driver", vm.method == "CASH", { vm.method = "CASH" }, subtitle = "Pay the seat price in cash on the day. Service fee is paid online.", icon = Icons.Default.Payments)
             }
-            ThickDivider()
-            SectionTitle("Message to ${d.driver.firstName} (optional)")
-            CsTextField(vm.message, { vm.message = it }, "Say hello and share any details about your trip", Modifier.padding(horizontal = 16.dp), singleLine = false, minLines = 3)
-            Spacer(Modifier.height(12.dp))
+
+            // 5. Message
+            SectionCard(title = "Message to ${d.driver.firstName}", subtitle = "Optional", icon = Icons.Default.ChatBubbleOutline) {
+                CsTextField(vm.message, { vm.message = it }, "Say hello and share any details about your trip", singleLine = false, minLines = 3)
+            }
+
             InfoBanner(
                 if (d.ride.instantBooking) "This ride has Instant Booking: your seat is confirmed right away."
                 else "The driver must accept your request. You won't be charged if it's declined.",
                 if (d.ride.instantBooking) Icons.Default.Bolt else Icons.Default.Info,
-                modifier = Modifier.padding(horizontal = 16.dp),
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

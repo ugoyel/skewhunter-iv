@@ -189,7 +189,10 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.
     )
 }
 
-/** Full-screen "one question per screen" step, like BlaBlaCar's sign-up & publish flows. */
+/**
+ * Full-screen "one question per screen" step, like BlaBlaCar's sign-up & publish flows.
+ * [section] and [stepLabel] tell the member where they are in the flow (e.g. "Route" · "Step 3 of 14").
+ */
 @Composable
 fun StepScreen(
     title: String,
@@ -198,19 +201,30 @@ fun StepScreen(
     nextEnabled: Boolean = true,
     onNext: (() -> Unit)? = null,
     bottom: @Composable (() -> Unit)? = null,
+    section: String? = null,
+    stepLabel: String? = null,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column(Modifier.statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = BrandBlue) }
+                    if (section != null) {
+                        Text(section, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading, modifier = Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (stepLabel != null) {
+                        Text(stepLabel, style = MaterialTheme.typography.labelMedium, color = CsTheme.colors.subtle)
+                    }
                 }
                 if (progress != null) {
                     LinearProgressIndicator(
                         progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
                         color = BrandBlue,
                         trackColor = CsTheme.colors.divider,
                     )
@@ -234,11 +248,182 @@ fun StepScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp),
         ) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
             Text(title, style = MaterialTheme.typography.headlineMedium, color = CsTheme.colors.heading)
+            if (subtitle != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = CsTheme.colors.subtle)
+            }
             Spacer(Modifier.height(24.dp))
             content()
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ structure
+
+/** A titled white card that groups related information on a grey screen background. */
+@Composable
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    subtitle: String? = null,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    icon: ImageVector? = null,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        if (title != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon != null) {
+                    Icon(icon, null, tint = BrandBlue, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                }
+                if (action != null && onAction != null) {
+                    TextButton(onClick = onAction) { Text(action, color = BrandBlue, style = MaterialTheme.typography.labelMedium) }
+                } else {
+                    Spacer(Modifier.height(40.dp))
+                }
+            }
+        }
+        Column(Modifier.padding(contentPadding), content = content)
+    }
+}
+
+/** A list of [MenuRow]s inside a card, with an optional label above it (settings-style grouping). */
+@Composable
+fun MenuCard(title: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) {
+            Text(
+                title.uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                color = CsTheme.colors.subtle,
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+            )
+        }
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+/** Divider between rows inside a [MenuCard], indented past the row icon. */
+@Composable
+fun RowDivider() {
+    HorizontalDivider(Modifier.padding(start = 56.dp), color = CsTheme.colors.divider)
+}
+
+/** Small "label  value" line used in summaries. */
+@Composable
+fun KeyValueRow(label: String, value: String, icon: ImageVector? = null, emphasize: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(icon, null, tint = CsTheme.colors.subtle, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            style = if (emphasize) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            color = CsTheme.colors.heading,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.4f, fill = false),
+        )
+    }
+}
+
+/** Icon + text line used for ride rules and preferences. */
+@Composable
+fun FeatureLine(icon: ImageVector, text: String, tint: Color = CsTheme.colors.subtle) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = CsTheme.colors.heading)
+    }
+}
+
+/** Grey section heading used between groups in lists (e.g. "Today", "This week"). */
+@Composable
+fun GroupHeader(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
+    Row(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading, modifier = Modifier.weight(1f))
+        if (trailing != null) Text(trailing, style = MaterialTheme.typography.labelMedium, color = CsTheme.colors.subtle)
+    }
+}
+
+/** Bottom bar with a price (or other headline) on the left and the main action on the right. */
+@Composable
+fun StickyActionBar(
+    headline: String?,
+    caption: String?,
+    button: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    icon: ImageVector? = null,
+    top: @Composable (() -> Unit)? = null,
+) {
+    Surface(shadowElevation = 12.dp, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (top != null) {
+                top()
+                Spacer(Modifier.height(10.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (headline != null) {
+                    Column(Modifier.padding(end = 16.dp)) {
+                        Text(headline, style = MaterialTheme.typography.headlineSmall, color = CsTheme.colors.heading)
+                        if (caption != null) Text(caption, style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                    }
+                }
+                PrimaryButton(button, onClick, Modifier.weight(1f), enabled = enabled, loading = loading, icon = icon)
+            }
+        }
+    }
+}
+
+/** Square shortcut tile used in grids (home quick actions). */
+@Composable
+fun ShortcutTile(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0) {
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = BrandBlue)
+                }
+                Spacer(Modifier.weight(1f))
+                if (badge > 0) Badge { Text(badge.toString()) }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

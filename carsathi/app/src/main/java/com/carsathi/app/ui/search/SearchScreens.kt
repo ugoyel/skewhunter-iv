@@ -37,6 +37,9 @@ import com.carsathi.app.data.db.SearchHistoryEntity
 import com.carsathi.app.data.db.UserEntity
 import com.carsathi.app.data.model.PickedPlace
 import com.carsathi.app.data.model.RideCardModel
+import com.carsathi.app.data.model.TripItem
+import com.carsathi.app.ui.navigation.goToTab
+import kotlinx.coroutines.flow.map
 import com.carsathi.app.data.repo.SearchQuery
 import com.carsathi.app.ui.appViewModel
 import com.carsathi.app.ui.components.*
@@ -68,6 +71,20 @@ class SearchViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     val user: StateFlow<UserEntity?> = c.users.observe(uid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val trips = c.rides.observeTrips(uid, c.ratings)
+
+    /** The member's next active trip (as driver or confirmed / pending passenger). */
+    val nextTrip: StateFlow<TripItem?> = trips.map { list ->
+        list.firstOrNull { t ->
+            !t.isPast && t.ride.status == "ACTIVE" && (t.asDriver || t.booking?.status == "CONFIRMED" || t.booking?.status == "PENDING")
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Booking requests waiting for an answer + ratings to leave. */
+    val actionsNeeded: StateFlow<Int> = trips.map { list ->
+        list.filter { !it.isPast }.sumOf { it.pendingRequests } + list.count { it.needsRating }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     fun swap() {
         val f = from
@@ -102,6 +119,8 @@ fun SearchScreen(nav: NavHostController) {
     val history by vm.history.collectAsStateWithLifecycle()
     val unread by vm.unreadNotifications.collectAsStateWithLifecycle()
     val user by vm.user.collectAsStateWithLifecycle()
+    val nextTrip by vm.nextTrip.collectAsStateWithLifecycle()
+    val actionsNeeded by vm.actionsNeeded.collectAsStateWithLifecycle()
     var picker by remember { mutableStateOf<String?>(null) }
     var exactFor by remember { mutableStateOf<Pair<String, City>?>(null) }
     var showDate by remember { mutableStateOf(false) }
@@ -111,7 +130,7 @@ fun SearchScreen(nav: NavHostController) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(CsTheme.colors.surfaceAlt)
             .verticalScroll(rememberScrollState()),
     ) {
         Box(Modifier.fillMaxWidth()) {
@@ -183,29 +202,69 @@ fun SearchScreen(nav: NavHostController) {
             Text(it, color = CsTheme.colors.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         }
 
-        val recent = history.distinctBy { it.fromCity to it.toCity }.take(4)
-        if (recent.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
-                SectionTitle("Recent searches", Modifier.weight(1f))
-                LinkText("Clear", vm::clearHistory)
+        val recent = history.distinctBy { it.fromCity to it.toCity }.take(3)
+        val pad = Modifier.padding(horizontal = 16.dp)
+        Spacer(Modifier.height(16.dp))
+
+        // 1. What's next for me
+        nextTrip?.let { t ->
+            SectionCard(
+                pad,
+                title = "Your next trip",
+                icon = Icons.Default.EventAvailable,
+                action = "All rides",
+                onAction = { nav.goToTab(Routes.RIDES) },
+            ) {
+                NextTripRow(t) {
+                    if (t.asDriver) nav.navigate(Routes.manage(t.ride.id))
+                    else nav.navigate(Routes.ride(t.ride.id, t.booking?.fromCity.orEmpty(), t.booking?.toCity.orEmpty(), t.booking?.seats ?: 1))
+                }
             }
-            recent.forEach { h ->
-                MenuRow(
-                    title = "${h.fromCity} → ${h.toCity}",
-                    subtitle = "${Fmt.date(LocalDate.ofEpochDay(h.dateEpochDay))} · ${h.seats} passenger${if (h.seats > 1) "s" else ""}",
-                    icon = Icons.Default.History,
-                    onClick = {
-                        val date = LocalDate.ofEpochDay(h.dateEpochDay).let { if (it.isBefore(LocalDate.now())) LocalDate.now() else it }
-                        vm.from = CityCatalog.find(h.fromCity)?.let { PickedPlace.cityOnly(it) }; vm.to = CityCatalog.find(h.toCity)?.let { PickedPlace.cityOnly(it) }; vm.date = date; vm.seats = h.seats
-                        vm.search { nav.navigate(it) }
-                    },
-                )
-            }
+            Spacer(Modifier.height(16.dp))
         }
 
+        // 2. Quick actions
+        GroupHeader("Quick actions", pad)
+        Row(pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ShortcutTile(Icons.Default.AddCircleOutline, "Offer a ride", "Share your empty seats", { nav.navigate(Routes.PUBLISH) }, Modifier.weight(1f))
+            ShortcutTile(Icons.Default.DirectionsCar, "Your rides", "Trips, requests & ratings", { nav.goToTab(Routes.RIDES) }, Modifier.weight(1f), badge = actionsNeeded)
+        }
         Spacer(Modifier.height(12.dp))
-        SectionTitle("Popular rides")
+        Row(pad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ShortcutTile(Icons.Default.NotificationsActive, "Ride alerts", "Hear about new rides first", { nav.navigate(Routes.ALERTS) }, Modifier.weight(1f))
+            ShortcutTile(Icons.Default.SupportAgent, "Help centre", "Answers & safety tips", { nav.navigate(Routes.HELP) }, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // 3. Recent searches
+        if (recent.isNotEmpty()) {
+            SectionCard(
+                pad,
+                title = "Recent searches",
+                icon = Icons.Default.History,
+                action = "Clear",
+                onAction = vm::clearHistory,
+                contentPadding = PaddingValues(bottom = 4.dp),
+            ) {
+                recent.forEachIndexed { i, h ->
+                    if (i > 0) RowDivider()
+                    MenuRow(
+                        title = "${h.fromCity} → ${h.toCity}",
+                        subtitle = "${Fmt.date(LocalDate.ofEpochDay(h.dateEpochDay))} · ${h.seats} passenger${if (h.seats > 1) "s" else ""}",
+                        icon = Icons.Default.Replay,
+                        onClick = {
+                            val date = LocalDate.ofEpochDay(h.dateEpochDay).let { if (it.isBefore(LocalDate.now())) LocalDate.now() else it }
+                            vm.from = CityCatalog.find(h.fromCity)?.let { PickedPlace.cityOnly(it) }; vm.to = CityCatalog.find(h.toCity)?.let { PickedPlace.cityOnly(it) }; vm.date = date; vm.seats = h.seats
+                            vm.search { nav.navigate(it) }
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        // 4. Popular routes
+        GroupHeader("Popular routes", pad, trailing = "Today")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(popularRoutes) { (f, t) ->
                 Card(
@@ -214,9 +273,10 @@ fun SearchScreen(nav: NavHostController) {
                         vm.search { nav.navigate(it) }
                     },
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = CsTheme.colors.surfaceAlt),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
-                    Column(Modifier.padding(16.dp).width(140.dp)) {
+                    Column(Modifier.padding(14.dp).width(132.dp)) {
                         Icon(Icons.Default.DirectionsCar, null, tint = BrandBlue)
                         Spacer(Modifier.height(8.dp))
                         Text(f, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
@@ -225,22 +285,20 @@ fun SearchScreen(nav: NavHostController) {
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
 
-        Spacer(Modifier.height(20.dp))
-        PromoCard(
-            Icons.Default.Shield, "Your safety is our priority",
-            "We check reviews, profiles and IDs so you know who you're travelling with. Book with confidence.",
+        // 5. How it works
+        SectionCard(pad, title = "How carsathi works", icon = Icons.Default.Lightbulb) {
+            HowStep(1, "Search", "Enter where you're leaving from and going to, then pick a date.")
+            HowStep(2, "Book", "Choose a driver you like — check ratings, verified ID and preferences.")
+            HowStep(3, "Travel together", "Meet at the pickup point, share the ride and rate each other after.")
+        }
+        Spacer(Modifier.height(16.dp))
+        InfoBanner(
+            "Your safety is our priority: we check reviews, profiles and IDs so you know who you're travelling with.",
+            Icons.Default.Shield,
+            modifier = pad,
         )
-        PromoCard(
-            Icons.Default.Savings, "Driving somewhere?",
-            "Publish your ride and share the cost of fuel and tolls with verified passengers.",
-            "Offer a ride",
-        ) { nav.navigate(Routes.PUBLISH) }
-        PromoCard(
-            Icons.Default.NotificationsActive, "Can't find your ride?",
-            "Create a ride alert and we'll tell you as soon as a matching ride is published.",
-            "My ride alerts",
-        ) { nav.navigate(Routes.ALERTS) }
         Spacer(Modifier.height(24.dp))
     }
         // Solid brand-coloured status bar so content never scrolls under the clock/icons
@@ -293,6 +351,51 @@ private val popularRoutes = listOf(
 )
 
 @Composable
+private fun NextTripRow(t: TripItem, onClick: () -> Unit) {
+    val from = t.booking?.fromCity ?: t.ride.fromCity
+    val to = t.booking?.toCity ?: t.ride.toCity
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(Fmt.local(t.ride.departureAt).dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge, color = CsTheme.colors.heading)
+            Text(Fmt.local(t.ride.departureAt).month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = CsTheme.colors.subtle)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("$from → $to", style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text("${Fmt.day(t.ride.departureAt)} at ${Fmt.time(t.ride.departureAt)}", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+            Spacer(Modifier.height(4.dp))
+            when {
+                t.asDriver && t.pendingRequests > 0 -> Tag("${t.pendingRequests} request${if (t.pendingRequests > 1) "s" else ""} to answer", CsTheme.colors.warning, Icons.Default.NotificationImportant)
+                t.asDriver -> Tag("You're driving · ${t.confirmedPassengers}/${t.ride.seatsTotal} booked", BrandBlue, Icons.Default.DirectionsCar)
+                t.booking?.status == "PENDING" -> Tag("Waiting for driver", CsTheme.colors.warning, Icons.Default.HourglassTop)
+                else -> Tag("Confirmed · with ${t.counterpart?.displayName ?: "driver"}", CsTheme.colors.success, Icons.Default.CheckCircle)
+            }
+        }
+        Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
+    }
+}
+
+@Composable
+private fun HowStep(n: Int, title: String, text: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(BrandBlue), contentAlignment = Alignment.Center) {
+            Text(n.toString(), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+        }
+    }
+}
+
+@Composable
 private fun SearchField(
     icon: ImageVector,
     value: String?,
@@ -323,26 +426,6 @@ private fun SearchField(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PromoCard(icon: ImageVector, title: String, text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    Card(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
-        Row(Modifier.padding(18.dp)) {
-            Icon(icon, null, tint = BrandBlue, modifier = Modifier.size(32.dp))
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading)
-                Spacer(Modifier.height(4.dp))
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.heading)
-                if (action != null && onAction != null) LinkText(action, onAction)
             }
         }
     }

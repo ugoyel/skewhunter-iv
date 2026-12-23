@@ -91,86 +91,184 @@ fun ProfileScreen(nav: NavHostController) {
     val user by vm.user.collectAsStateWithLifecycle()
     val stat by vm.stat.collectAsStateWithLifecycle()
     val cars by vm.cars.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirmLogout by remember { mutableStateOf(false) }
     Scaffold(
+        containerColor = CsTheme.colors.surfaceAlt,
         topBar = {
-            Column(Modifier.statusBarsPadding()) {
-                TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background, contentColor = BrandBlue) {
-                    Tab(tab == 0, { tab = 0 }, text = { Text("About you", style = MaterialTheme.typography.titleSmall) })
-                    Tab(tab == 1, { tab = 1 }, text = { Text("Account", style = MaterialTheme.typography.titleSmall) })
+            Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 1.dp) {
+                Row(Modifier.statusBarsPadding().fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Profile", style = MaterialTheme.typography.headlineMedium, color = CsTheme.colors.heading, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Default.Settings, "Settings", tint = BrandBlue) }
                 }
             }
         },
     ) { padding ->
         val u = user ?: return@Scaffold
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (tab == 0) {
+        val ratingText = if ((stat?.cnt ?: 0) == 0) "No ratings yet" else "${Fmt.rating(stat!!.avg)}/5 · ${stat!!.cnt} ratings"
+        val checklist = listOf(
+            ProfileTask("Add a profile photo", "Members book drivers they can recognise", u.photoPath != null, Icons.Default.PhotoCamera, Routes.EDIT_PROFILE),
+            ProfileTask("Write a mini bio", "Say a few words about yourself", u.bio.isNotBlank(), Icons.Default.Edit, Routes.EDIT_PROFILE),
+            ProfileTask("Confirm your email", u.email, u.emailVerified, Icons.Default.Email, Routes.VERIFY),
+            ProfileTask("Verify your phone", "So travel companions can reach you", u.phoneVerified, Icons.Default.Phone, Routes.VERIFY),
+            ProfileTask(
+                "Verify your ID", if (u.idStatus == "PENDING") "Under review" else "Get the Verified badge",
+                u.idVerified, Icons.Default.Badge, Routes.VERIFY,
+            ),
+            ProfileTask("Add your vehicle", "Needed to offer rides", cars.isNotEmpty(), Icons.Default.DirectionsCar, Routes.addVehicle()),
+        )
+        val done = checklist.count { it.done }
+
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Header
+            SectionCard {
                 Row(
-                    Modifier.fillMaxWidth().clickable { nav.navigate(Routes.user(u.id)) }.padding(20.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { nav.navigate(Routes.user(u.id)) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(u.firstName, style = MaterialTheme.typography.headlineMedium, color = CsTheme.colors.heading)
-                        Text(experienceLevel(vm.rides, stat?.avg ?: 0.0), style = MaterialTheme.typography.bodyLarge, color = CsTheme.colors.subtle)
-                    }
                     Avatar(u, 72.dp, showVerified = true)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(u.fullName, style = MaterialTheme.typography.titleLarge, color = CsTheme.colors.heading)
+                        Text(experienceLevel(vm.rides, stat?.avg ?: 0.0), style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+                        Spacer(Modifier.height(2.dp))
+                        RatingInline(stat?.avg ?: 0.0, stat?.cnt ?: 0, small = true)
+                    }
                     Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
                 }
-                Row(Modifier.padding(horizontal = 12.dp)) {
-                    LinkText("Edit profile picture & details", { nav.navigate(Routes.EDIT_PROFILE) })
+                Spacer(Modifier.height(14.dp))
+                ThinDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                    StatBlock("${vm.rides}", "rides", Modifier.weight(1f))
+                    StatBlock("${vm.published}", "published", Modifier.weight(1f))
+                    StatBlock(Fmt.monthYear(u.memberSince), "member since", Modifier.weight(1.4f))
                 }
-                ThickDivider()
-                SectionTitle("Verify your profile")
-                VerifyRow("Verify ID", when (u.idStatus) { "VERIFIED" -> true; else -> false }, if (u.idStatus == "PENDING") "Under review" else null) { nav.navigate(Routes.VERIFY) }
-                VerifyRow("Confirm email ${u.email}", u.emailVerified) { nav.navigate(Routes.VERIFY) }
-                VerifyRow(if (u.phone.isBlank()) "Add phone number" else "Confirm phone ${u.phone}", u.phoneVerified) { nav.navigate(Routes.VERIFY) }
-                ThickDivider()
-                SectionTitle("About you")
-                MenuRow(if (u.bio.isBlank()) "Add a mini bio" else u.bio, { nav.navigate(Routes.EDIT_PROFILE) }, Icons.Default.Edit)
-                MenuRow("Edit travel preferences", { nav.navigate(Routes.PREFERENCES) }, Icons.Default.Tune)
-                PrefSummary(u)
-                ThickDivider()
-                SectionTitle("Ratings")
-                MenuRow(
-                    if ((stat?.cnt ?: 0) == 0) "No ratings yet" else "${Fmt.rating(stat!!.avg)}/5 · ${stat!!.cnt} ratings",
-                    { nav.navigate(Routes.ratings(u.id)) },
-                    Icons.Default.Star,
-                )
-                ThickDivider()
-                SectionTitle("Vehicles")
-                cars.forEach { car ->
-                    MenuRow(car.title, { nav.navigate(Routes.addVehicle(car.id)) }, Icons.Default.DirectionsCar, "${car.color} · ${car.plate}")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { nav.navigate(Routes.EDIT_PROFILE) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Default.Edit, null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit profile", color = BrandBlue)
+                    }
+                    OutlinedButton(onClick = { nav.navigate(Routes.user(u.id)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(50)) {
+                        Icon(Icons.Default.Visibility, null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Public view", color = BrandBlue)
+                    }
                 }
-                MenuRow("Add vehicle", { nav.navigate(Routes.addVehicle()) }, Icons.Default.AddCircleOutline, titleColor = BrandBlue)
-                ThickDivider()
-                Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    StatBlock("${vm.rides}", "rides")
-                    StatBlock("${vm.published}", "published")
-                    StatBlock(Fmt.monthYear(u.memberSince), "member since")
+            }
+
+            // Profile completion
+            if (done < checklist.size) {
+                SectionCard(
+                    title = "Complete your profile",
+                    subtitle = "$done of ${checklist.size} done · complete profiles get more bookings",
+                    icon = Icons.Default.TaskAlt,
+                ) {
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / checklist.size },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = CsTheme.colors.success,
+                        trackColor = CsTheme.colors.divider,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    checklist.filter { !it.done }.forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { nav.navigate(t.route) }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                                Icon(t.icon, null, tint = BrandBlue, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
+                                Text(t.hint, style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle, maxLines = 1)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
+                        }
+                    }
                 }
             } else {
-                MenuRow("Ratings", { nav.navigate(Routes.ratings(u.id)) }, Icons.Default.Star)
-                MenuRow("Ride alerts", { nav.navigate(Routes.ALERTS) }, Icons.Default.NotificationsActive)
-                MenuRow("Notifications, emails & SMS", { nav.navigate(Routes.NOTIF_SETTINGS) }, Icons.Default.Notifications)
-                MenuRow("Password", { nav.navigate(Routes.PASSWORD) }, Icons.Default.Lock)
-                MenuRow("Verification", { nav.navigate(Routes.VERIFY) }, Icons.Default.VerifiedUser)
-                MenuRow("Vehicles", { nav.navigate(Routes.VEHICLES) }, Icons.Default.DirectionsCar)
-                ThickDivider()
-                MenuRow("Payment methods", { nav.navigate(Routes.PAYMENTS) }, Icons.Default.CreditCard)
-                MenuRow("Payout methods", { nav.navigate(Routes.PAYOUTS) }, Icons.Default.AccountBalance)
-                MenuRow("Payments & refunds", { nav.navigate(Routes.TRANSACTIONS) }, Icons.Default.ReceiptLong)
-                ThickDivider()
-                MenuRow("Help centre", { nav.navigate(Routes.HELP) }, Icons.Default.HelpOutline)
-                MenuRow("Terms & Conditions", { nav.navigate(Routes.legal("terms")) }, Icons.Default.Description)
-                MenuRow("Data protection", { nav.navigate(Routes.legal("privacy")) }, Icons.Default.PrivacyTip)
-                MenuRow("Community guidelines", { nav.navigate(Routes.legal("community")) }, Icons.Default.Groups)
-                MenuRow("About carsathi", { nav.navigate(Routes.ABOUT) }, Icons.Default.Info)
-                ThickDivider()
-                MenuRow("Log out", { confirmLogout = true }, Icons.Default.Logout, titleColor = BrandBlue)
-                MenuRow("Close my account", { nav.navigate(Routes.DELETE) }, Icons.Default.DeleteForever, titleColor = CsTheme.colors.danger)
-                Spacer(Modifier.height(24.dp))
+                InfoBanner("Your profile is complete — members trust verified, complete profiles.", Icons.Default.Verified, CsTheme.colors.success)
             }
+
+            // About you
+            SectionCard(title = "About you", icon = Icons.Default.Person, action = "Edit", onAction = { nav.navigate(Routes.EDIT_PROFILE) }) {
+                Text(
+                    u.bio.ifBlank { "Add a mini bio so travel companions know who they're riding with." },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (u.bio.isBlank()) CsTheme.colors.subtle else CsTheme.colors.heading,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Travel preferences", style = MaterialTheme.typography.labelMedium, color = CsTheme.colors.subtle, modifier = Modifier.weight(1f))
+                    LinkText("Edit", { nav.navigate(Routes.PREFERENCES) })
+                }
+                PrefSummary(u, inset = 0.dp)
+            }
+
+            // Vehicles
+            SectionCard(title = "Vehicles", icon = Icons.Default.DirectionsCar, action = "Add", onAction = { nav.navigate(Routes.addVehicle()) }) {
+                if (cars.isEmpty()) {
+                    Text("Add your car to start offering rides.", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+                }
+                cars.forEachIndexed { i, car ->
+                    if (i > 0) ThinDivider()
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { nav.navigate(Routes.addVehicle(car.id)) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(CarCatalog.colorOf(car.color)))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(car.title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
+                            Text("${car.color} · ${car.plate}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = CsTheme.colors.subtle)
+                    }
+                }
+            }
+
+            // Settings groups
+            MenuCard("Activity") {
+                MenuRow("Ratings", { nav.navigate(Routes.ratings(u.id)) }, Icons.Default.Star, ratingText)
+                RowDivider()
+                MenuRow("Ride alerts", { nav.navigate(Routes.ALERTS) }, Icons.Default.NotificationsActive, "Get notified about new rides")
+                RowDivider()
+                MenuRow("Notifications", { nav.navigate(Routes.NOTIFICATIONS) }, Icons.Default.Notifications)
+            }
+            MenuCard("Payments") {
+                MenuRow("Payment methods", { nav.navigate(Routes.PAYMENTS) }, Icons.Default.CreditCard, "UPI and cards for booking")
+                RowDivider()
+                MenuRow("Payout methods", { nav.navigate(Routes.PAYOUTS) }, Icons.Default.AccountBalance, "Where you receive money as a driver")
+                RowDivider()
+                MenuRow("Payments & refunds", { nav.navigate(Routes.TRANSACTIONS) }, Icons.Default.ReceiptLong)
+            }
+            MenuCard("Account & security") {
+                MenuRow("Personal details", { nav.navigate(Routes.EDIT_PROFILE) }, Icons.Default.Person)
+                RowDivider()
+                MenuRow("Verifications", { nav.navigate(Routes.VERIFY) }, Icons.Default.VerifiedUser, "$done of ${checklist.size} profile steps done")
+                RowDivider()
+                MenuRow("Password", { nav.navigate(Routes.PASSWORD) }, Icons.Default.Lock)
+                RowDivider()
+                MenuRow("Notifications, emails & SMS", { nav.navigate(Routes.NOTIF_SETTINGS) }, Icons.Default.Tune)
+            }
+            MenuCard("Help & legal") {
+                MenuRow("Help centre", { nav.navigate(Routes.HELP) }, Icons.Default.HelpOutline)
+                RowDivider()
+                MenuRow("Community guidelines", { nav.navigate(Routes.legal("community")) }, Icons.Default.Groups)
+                RowDivider()
+                MenuRow("Terms & Conditions", { nav.navigate(Routes.legal("terms")) }, Icons.Default.Description)
+                RowDivider()
+                MenuRow("Data protection", { nav.navigate(Routes.legal("privacy")) }, Icons.Default.PrivacyTip)
+                RowDivider()
+                MenuRow("About carsathi", { nav.navigate(Routes.ABOUT) }, Icons.Default.Info)
+            }
+            SecondaryButton("Log out", { confirmLogout = true }, icon = Icons.Default.Logout)
+            LinkText("Close my account", { nav.navigate(Routes.DELETE) }, Modifier.align(Alignment.CenterHorizontally), color = CsTheme.colors.danger)
+            Spacer(Modifier.height(8.dp))
         }
     }
     if (confirmLogout) {
@@ -180,9 +278,11 @@ fun ProfileScreen(nav: NavHostController) {
     }
 }
 
+private data class ProfileTask(val title: String, val hint: String, val done: Boolean, val icon: ImageVector, val route: String)
+
 @Composable
-private fun StatBlock(value: String, label: String) {
-    Column {
+private fun StatBlock(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, style = MaterialTheme.typography.titleLarge, color = CsTheme.colors.heading)
         Text(label, style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
     }
@@ -201,8 +301,8 @@ private fun VerifyRow(text: String, done: Boolean, status: String? = null, onCli
 }
 
 @Composable
-fun PrefSummary(u: UserEntity) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+fun PrefSummary(u: UserEntity, inset: androidx.compose.ui.unit.Dp = 20.dp) {
+    Column(Modifier.padding(horizontal = inset, vertical = 4.dp)) {
         PrefLine(Icons.Default.RecordVoiceOver, PrefLabels.chattiness[u.chattiness.coerceIn(0, 2)])
         PrefLine(if (u.music == 0) Icons.Default.MusicOff else Icons.Default.MusicNote, PrefLabels.music[u.music.coerceIn(0, 2)])
         PrefLine(if (u.smoking == 0) Icons.Default.SmokeFree else Icons.Default.SmokingRooms, PrefLabels.smoking[u.smoking.coerceIn(0, 2)])

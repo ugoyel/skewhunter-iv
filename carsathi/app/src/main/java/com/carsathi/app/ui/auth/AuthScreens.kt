@@ -152,6 +152,8 @@ fun LoginScreen(nav: NavHostController) {
     val submit: () -> Unit = { scope.launch { if (vm.login()) nav.resetTo(Routes.SEARCH) } }
     StepScreen(
         title = "What's your email and password?",
+        subtitle = "Welcome back! Log in to find and offer rides.",
+        section = "Log in",
         onBack = { nav.popBackStack() },
         bottom = { PrimaryButton("Log in", submit, loading = vm.loading) },
     ) {
@@ -273,8 +275,25 @@ fun SignUpScreen(nav: NavHostController) {
         5 -> "Add your mobile number"
         else -> "Almost there!"
     }
+    val section = when (vm.step) {
+        0, 4 -> "Account"
+        1, 2, 3 -> "About you"
+        5 -> "Contact"
+        else -> "Confirm"
+    }
+    val subtitle = when (vm.step) {
+        0 -> "You'll use it to log in. We never share it."
+        1 -> "Other members see your first name and last initial."
+        2 -> "Members must be 18 or older."
+        4 -> "Choose a strong password you don't use elsewhere."
+        5 -> "Optional — you can add it later from your profile."
+        else -> null
+    }
     StepScreen(
         title = title,
+        subtitle = subtitle,
+        section = section,
+        stepLabel = "Step ${vm.step + 1} of ${vm.totalSteps}",
         onBack = back,
         progress = progress,
         onNext = if (vm.step == 6) null else ({ vm.next(done) }),
@@ -301,8 +320,6 @@ fun SignUpScreen(nav: NavHostController) {
                         color = if (vm.birthDate == null) CsTheme.colors.subtle else CsTheme.colors.heading,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("You need to be 18 or over to use carsathi.", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
                 if (showDate) {
                     DatePickerSheet(
                         initial = vm.birthDate ?: LocalDate.now().minusYears(25),

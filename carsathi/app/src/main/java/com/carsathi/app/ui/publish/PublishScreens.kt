@@ -50,7 +50,22 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-internal enum class Step { FROM, PICKUP, TO, DROPOFF, STOPOVERS, DATE, TIME, CAR, SEATS, BOOKING, PRICE, COMMENT, RETURN }
+internal enum class Step { FROM, PICKUP, TO, DROPOFF, STOPOVERS, DATE, TIME, CAR, SEATS, BOOKING, PRICE, COMMENT, RETURN, REVIEW }
+
+/** The publish flow is split into named sections so members always know where they are. */
+internal enum class Section(val label: String) {
+    ROUTE("Route"), WHEN("Date & time"), SEATS("Car & seats"), PRICE("Price & details"), RETURN("Return trip"), REVIEW("Review")
+}
+
+internal val Step.section: Section
+    get() = when (this) {
+        Step.FROM, Step.PICKUP, Step.TO, Step.DROPOFF, Step.STOPOVERS -> Section.ROUTE
+        Step.DATE, Step.TIME -> Section.WHEN
+        Step.CAR, Step.SEATS, Step.BOOKING -> Section.SEATS
+        Step.PRICE, Step.COMMENT -> Section.PRICE
+        Step.RETURN -> Section.RETURN
+        Step.REVIEW -> Section.REVIEW
+    }
 
 class PublishViewModel(private val c: AppContainer) : ViewModel() {
     val uid = c.session.userId
@@ -78,6 +93,9 @@ class PublishViewModel(private val c: AppContainer) : ViewModel() {
     var error by mutableStateOf<String?>(null)
     var publishing by mutableStateOf(false)
 
+    /** Set when a section is edited from the review page: finishing that section goes back to review. */
+    var returnToReview by mutableStateOf(false)
+
     val cars: StateFlow<List<CarEntity>> = c.cars.observe(uid).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val user: StateFlow<UserEntity?> = c.users.observe(uid).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -102,7 +120,25 @@ class PublishViewModel(private val c: AppContainer) : ViewModel() {
 
     fun back(exit: () -> Unit) {
         error = null
-        if (stepIndex == 0) exit() else stepIndex--
+        when {
+            returnToReview && steps.indexOfFirst { it.section == step.section } == stepIndex -> goToReview()
+            stepIndex == 0 -> exit()
+            else -> stepIndex--
+        }
+    }
+
+    internal fun edit(section: Section) {
+        error = null
+        returnToReview = true
+        stepIndex = steps.indexOfFirst { it.section == section }
+    }
+
+    private fun goToReview() {
+        returnToReview = false
+        val km = distanceKm
+        if (!priceTouched) price = Pricing.recommended(km)
+        price = price.coerceIn(Pricing.min(km), Pricing.max(km))
+        stepIndex = steps.indexOf(Step.REVIEW)
     }
 
     fun next(published: (Long) -> Unit) {
@@ -129,15 +165,20 @@ class PublishViewModel(private val c: AppContainer) : ViewModel() {
             Step.BOOKING -> if (!priceTouched) price = Pricing.recommended(distanceKm)
             Step.PRICE -> Unit
             Step.COMMENT -> Unit
-            Step.RETURN -> {
-                if (addReturn && departureMillis(returnDate, returnHour, returnMinute) <= departureMillis(date, hour, minute) + 60 * 60_000) {
-                    error = "Your return must be after you arrive"; return
-                }
+            Step.RETURN -> if (addReturn && departureMillis(returnDate, returnHour, returnMinute) <= departureMillis(date, hour, minute) + 60 * 60_000) {
+                error = "Your return must be after you arrive"; return
+            }
+            Step.REVIEW -> {
                 publish(published)
                 return
             }
         }
-        stepIndex++
+        val lastOfSection = steps.indexOfLast { it.section == step.section }
+        if ((returnToReview && stepIndex == lastOfSection) || steps[stepIndex + 1] == Step.REVIEW) {
+            goToReview()
+        } else {
+            stepIndex++
+        }
     }
 
     private fun publish(published: (Long) -> Unit) {
@@ -197,10 +238,22 @@ fun PublishScreen(nav: NavHostController) {
         Step.PRICE -> "Set your price per seat"
         Step.COMMENT -> "Anything to add about your ride?"
         Step.RETURN -> "Coming back as well?"
+        Step.REVIEW -> "Review your ride"
     }
-    val isLast = vm.step == Step.RETURN
+    val subtitle = when (vm.step) {
+        Step.STOPOVERS -> "Passengers on the way can book a seat for part of your journey."
+        Step.SEATS -> "Think comfort — leave the middle seat empty if you can."
+        Step.PRICE -> "We suggest a fair price that covers fuel and tolls."
+        Step.REVIEW -> "Check everything before you publish. Tap Edit to change a section."
+        else -> null
+    }
+    val isLast = vm.step == Step.REVIEW
+    val sectionNo = vm.step.section.ordinal + 1
     StepScreen(
         title = title,
+        subtitle = subtitle,
+        section = if (vm.step == Step.REVIEW) "Review" else "$sectionNo/5 · ${vm.step.section.label}",
+        stepLabel = "Step ${vm.stepIndex + 1} of ${vm.steps.size}",
         onBack = { vm.back { nav.popBackStack() } },
         progress = (vm.stepIndex + 1f) / vm.steps.size,
         onNext = if (isLast || vm.step == Step.FROM || vm.step == Step.TO) null else ({ vm.next { nav.navigate(Routes.published(it)) { popUpTo(Routes.PUBLISH) { inclusive = true } } } }),
@@ -363,9 +416,8 @@ fun PublishScreen(nav: NavHostController) {
                     MenuRow("Return date", { showReturnDate = true }, Icons.Default.Event, Fmt.dateLong(vm.returnDate))
                     MenuRow("Return time", { showReturnTime = true }, Icons.Default.Schedule, "%02d:%02d".format(vm.returnHour, vm.returnMinute))
                 }
-                Spacer(Modifier.height(16.dp))
-                RideSummary(vm)
             }
+            Step.REVIEW -> ReviewSections(vm, cars)
         }
         vm.error?.let {
             Spacer(Modifier.height(12.dp))
@@ -445,20 +497,61 @@ private fun PriceStep(vm: PublishViewModel) {
 }
 
 @Composable
-private fun RideSummary(vm: PublishViewModel) {
-    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CsTheme.colors.surfaceAlt)) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Your ride", style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading)
-            Spacer(Modifier.height(8.dp))
-            Text("${vm.from?.name} → ${vm.to?.name}", style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
-            Text(
-                "Pickup: ${vm.fromPoint?.address ?: "-"}\nDrop-off: ${vm.toPoint?.address ?: "-"}",
-                style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle,
-            )
-            if (vm.stopovers.isNotEmpty()) Text("via ${vm.stopovers.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
-            Text("${Fmt.dateLong(vm.date)} at %02d:%02d".format(vm.hour, vm.minute), style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.heading)
-            Text("${vm.seats} seat${if (vm.seats > 1) "s" else ""} · ${Fmt.rupees(vm.price)} per seat · ${if (vm.instant) "Instant booking" else "Manual approval"}", style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.heading)
-            Text("${vm.distanceKm} km", style = MaterialTheme.typography.bodySmall, color = CsTheme.colors.subtle)
+private fun ReviewSections(vm: PublishViewModel, cars: List<CarEntity>) {
+    val car = cars.firstOrNull { it.id == vm.carId }
+    val time = "%02d:%02d".format(vm.hour, vm.minute)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ReviewCard("Route", Icons.Default.Route, onEdit = { vm.edit(Section.ROUTE) }) {
+            KeyValueRow("From", vm.fromPoint?.let { "${it.city.name} · ${it.address}" } ?: "-")
+            KeyValueRow("To", vm.toPoint?.let { "${it.city.name} · ${it.address}" } ?: "-")
+            KeyValueRow("Stopovers", if (vm.stopovers.isEmpty()) "None" else vm.stopovers.joinToString { it.name })
+            KeyValueRow("Distance", "${vm.distanceKm} km")
+        }
+        ReviewCard("Date & time", Icons.Default.Event, onEdit = { vm.edit(Section.WHEN) }) {
+            KeyValueRow("Date", Fmt.dateLong(vm.date))
+            KeyValueRow("Pickup time", time)
+        }
+        ReviewCard("Car & seats", Icons.Default.DirectionsCar, onEdit = { vm.edit(Section.SEATS) }) {
+            KeyValueRow("Car", car?.let { "${it.title} · ${it.color}" } ?: "Not set")
+            KeyValueRow("Seats offered", vm.seats.toString())
+            KeyValueRow("Max. 2 in the back", if (vm.maxTwoInBack) "Yes" else "No")
+            if (vm.womenOnly) KeyValueRow("Women only", "Yes")
+            KeyValueRow("Booking", if (vm.instant) "Instant" else "I review requests")
+        }
+        ReviewCard("Price & details", Icons.Default.Payments, onEdit = { vm.edit(Section.PRICE) }) {
+            KeyValueRow("Price per seat", Fmt.rupees(vm.price), emphasize = true)
+            KeyValueRow("If all seats are booked", Fmt.rupees(vm.price * vm.seats))
+            KeyValueRow("Ride details", vm.comment.ifBlank { "None" })
+        }
+        ReviewCard("Return trip", Icons.Default.SwapHoriz, onEdit = { vm.edit(Section.RETURN) }) {
+            if (vm.addReturn) {
+                KeyValueRow("Return", "${Fmt.dateLong(vm.returnDate)} at %02d:%02d".format(vm.returnHour, vm.returnMinute))
+            } else {
+                KeyValueRow("Return", "Not now")
+            }
+        }
+        InfoBanner("By publishing you confirm you have a valid licence and insurance, and agree to share costs only.", Icons.Default.Shield)
+    }
+}
+
+@Composable
+private fun ReviewCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onEdit: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = CsTheme.colors.surfaceAlt),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = BrandBlue, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = CsTheme.colors.heading, modifier = Modifier.weight(1f))
+                TextButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, null, tint = BrandBlue, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Edit", color = BrandBlue)
+                }
+            }
+            Column(Modifier.padding(end = 8.dp), content = content)
         }
     }
 }

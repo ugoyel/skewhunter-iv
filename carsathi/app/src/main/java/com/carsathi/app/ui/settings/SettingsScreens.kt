@@ -49,15 +49,39 @@ import java.time.LocalDate
 
 @Composable
 fun SettingsScreen(nav: NavHostController) {
-    Scaffold(topBar = { BackTopBar("Settings", { nav.popBackStack() }) }) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
-            MenuRow("Notifications, emails & SMS", { nav.navigate(Routes.NOTIF_SETTINGS) }, Icons.Default.Notifications)
-            MenuRow("Password", { nav.navigate(Routes.PASSWORD) }, Icons.Default.Lock)
-            MenuRow("Payment methods", { nav.navigate(Routes.PAYMENTS) }, Icons.Default.CreditCard)
-            MenuRow("Payout methods", { nav.navigate(Routes.PAYOUTS) }, Icons.Default.AccountBalance)
-            MenuRow("Payments & refunds", { nav.navigate(Routes.TRANSACTIONS) }, Icons.Default.ReceiptLong)
-            MenuRow("Help centre", { nav.navigate(Routes.HELP) }, Icons.Default.HelpOutline)
-            MenuRow("About carsathi", { nav.navigate(Routes.ABOUT) }, Icons.Default.Info)
+    Scaffold(containerColor = CsTheme.colors.surfaceAlt, topBar = { BackTopBar("Settings", { nav.popBackStack() }) }) { padding ->
+        Column(
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            MenuCard("Account") {
+                MenuRow("Personal details", { nav.navigate(Routes.EDIT_PROFILE) }, Icons.Default.Person)
+                RowDivider()
+                MenuRow("Travel preferences", { nav.navigate(Routes.PREFERENCES) }, Icons.Default.Tune)
+                RowDivider()
+                MenuRow("Verifications", { nav.navigate(Routes.VERIFY) }, Icons.Default.VerifiedUser)
+                RowDivider()
+                MenuRow("Vehicles", { nav.navigate(Routes.VEHICLES) }, Icons.Default.DirectionsCar)
+                RowDivider()
+                MenuRow("Password", { nav.navigate(Routes.PASSWORD) }, Icons.Default.Lock)
+            }
+            MenuCard("Notifications") {
+                MenuRow("Notifications, emails & SMS", { nav.navigate(Routes.NOTIF_SETTINGS) }, Icons.Default.Notifications)
+                RowDivider()
+                MenuRow("Ride alerts", { nav.navigate(Routes.ALERTS) }, Icons.Default.NotificationsActive)
+            }
+            MenuCard("Payments") {
+                MenuRow("Payment methods", { nav.navigate(Routes.PAYMENTS) }, Icons.Default.CreditCard)
+                RowDivider()
+                MenuRow("Payout methods", { nav.navigate(Routes.PAYOUTS) }, Icons.Default.AccountBalance)
+                RowDivider()
+                MenuRow("Payments & refunds", { nav.navigate(Routes.TRANSACTIONS) }, Icons.Default.ReceiptLong)
+            }
+            MenuCard("Support") {
+                MenuRow("Help centre", { nav.navigate(Routes.HELP) }, Icons.Default.HelpOutline)
+                RowDivider()
+                MenuRow("About carsathi", { nav.navigate(Routes.ABOUT) }, Icons.Default.Info)
+            }
         }
     }
 }

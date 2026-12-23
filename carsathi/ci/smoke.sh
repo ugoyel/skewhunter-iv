@@ -21,6 +21,7 @@ hide_kb() { adb shell dumpsys input_method | grep -q "mInputShown=true" && { adb
 type_text() { adb shell input text "$(echo "$1" | sed 's/ /%s/g')"; sleep 1; hide_kb; }
 back() { adb shell input keyevent KEYCODE_BACK; sleep 2; }
 scroll() { adb shell input swipe 540 1700 540 600 400; sleep 1; }
+scroll_top() { for i in 1 2 3; do adb shell input swipe 540 700 540 1900 300; done; sleep 1; }
 next() { tap "=Next"; }
 
 adb install -r "$APK" || exit 1
@@ -39,6 +40,9 @@ shot welcome
 # ---------------------------------------------------------------- browse as the demo member
 WAIT=8 tap "Explore with the demo account"
 shot search-home
+scroll; shot search-home-sections
+scroll; shot search-home-more
+scroll_top
 
 # ---------------------------------------------------------------- current location + exact points
 gps
@@ -59,7 +63,7 @@ shot ride-details; scroll; shot ride-details-more
 tap "=Book" || tap "=Request to book"
 shot booking
 tap "UPI ID (e.g. name@okaxis)" && type_text "kabir@okaxis"
-WAIT=5 tap "Book for" || WAIT=5 tap "Send request"
+WAIT=5 tap "=Book now" || WAIT=5 tap "=Send request"
 shot booked
 tap "See your rides"
 shot your-rides-after-booking
@@ -98,9 +102,9 @@ tap "Rahul" && {
 
 # ---------------------------------------------------------------- profile
 tap "=Profile"; shot profile
-tap "=Account"; shot account
+scroll; shot profile-sections
+scroll; shot profile-settings
 tap "Payments & refunds" && { shot transactions; back; }
-tap "=About you"
 
 # ---------------------------------------------------------------- publish a full ride
 tap "=Publish"; shot publish-from
@@ -127,7 +131,10 @@ shot publish-seats; next
 shot publish-booking; next
 shot publish-price; next
 shot publish-comment; next
-shot publish-return
+shot publish-return; next
+shot publish-review
+tap "=Edit" && { shot publish-edit-from-review; back; shot publish-review-again; }
+scroll; shot publish-review-more
 WAIT=5 tap "=Publish ride"
 shot published
 tap "See my ride"
@@ -139,8 +146,8 @@ back
 tap "Notifications" && { shot notifications; back; }
 
 # ---------------------------------------------------------------- sign out and sign up a new member
-tap "=Profile"; tap "=Account"
-scroll
+tap "=Profile"
+scroll; scroll; scroll; scroll
 tap "=Log out" && WAIT=4 tap "=Log out" -1
 shot logged-out
 tap "Sign up with email"

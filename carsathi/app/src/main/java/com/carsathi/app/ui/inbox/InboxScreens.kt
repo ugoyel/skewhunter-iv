@@ -300,29 +300,44 @@ fun NotificationsScreen(nav: NavHostController) {
             list == null -> Unit
             list.isEmpty() -> Box(Modifier.padding(padding)) { EmptyState(Icons.Default.NotificationsNone, "You're all caught up", "Booking updates, messages and ride alerts will show up here.") }
             else -> LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-                items(list, key = { it.id }) { n ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (n.read) Color.Transparent else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                            .clickable { vm.open(n) { nav.navigate(it) } }
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                    ) {
-                        val (icon, tint) = notificationIcon(n.type)
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(n.title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
-                            Text(n.body, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
-                            Text(Fmt.ago(n.createdAt), style = MaterialTheme.typography.labelSmall, color = CsTheme.colors.subtle, modifier = Modifier.padding(top = 4.dp))
-                        }
-                    }
-                    ThinDivider()
+                val fresh = list.filter { !it.read }
+                val earlier = list.filter { it.read }
+                if (fresh.isNotEmpty()) {
+                    item(key = "h-new") { GroupHeader("New", Modifier.padding(horizontal = 20.dp), trailing = "${fresh.size}") }
+                    items(fresh, key = { it.id }) { n -> NotificationRow(n) { vm.open(n) { nav.navigate(it) } } }
+                }
+                if (earlier.isNotEmpty()) {
+                    item(key = "h-earlier") { GroupHeader("Earlier", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)) }
+                    items(earlier, key = { it.id }) { n -> NotificationRow(n) { vm.open(n) { nav.navigate(it) } } }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationRow(n: NotificationEntity, onClick: () -> Unit) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (n.read) Color.Transparent else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            val (icon, tint) = notificationIcon(n.type)
+            Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(n.title, style = MaterialTheme.typography.titleSmall, color = CsTheme.colors.heading)
+                Text(n.body, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle)
+                Text(Fmt.ago(n.createdAt), style = MaterialTheme.typography.labelSmall, color = CsTheme.colors.subtle, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (!n.read) Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(BrandBlue))
+        }
+        ThinDivider()
     }
 }
 
