@@ -242,7 +242,7 @@ fun PublishScreen(nav: NavHostController) {
     }
     val subtitle = when (vm.step) {
         Step.STOPOVERS -> "Passengers on the way can book a seat for part of your journey."
-        Step.SEATS -> "Think comfort — leave the middle seat empty if you can."
+        Step.SEATS -> "Only offer seats with a seat belt."
         Step.PRICE -> "We suggest a fair price that covers fuel and tolls."
         Step.REVIEW -> "Check everything before you publish. Tap Edit to change a section."
         else -> null
@@ -318,8 +318,6 @@ fun PublishScreen(nav: NavHostController) {
             }
             Step.STOPOVERS -> {
                 val suggested = vm.suggestedStopovers()
-                Text("Passengers on the way can book a seat for part of your journey.", color = CsTheme.colors.subtle)
-                Spacer(Modifier.height(12.dp))
                 (suggested + vm.stopovers.filter { it !in suggested }).forEach { city ->
                     val checked = city in vm.stopovers
                     Row(
