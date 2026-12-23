@@ -343,12 +343,13 @@ fun KeyValueRow(label: String, value: String, icon: ImageVector? = null, emphasi
         }
         Text(label, style = MaterialTheme.typography.bodyMedium, color = CsTheme.colors.subtle, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
+        // Values sit flush right; long values (addresses) wrap within ~60% of the row
         Text(
             value,
             style = if (emphasize) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
             color = CsTheme.colors.heading,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.4f, fill = false),
+            modifier = Modifier.widthIn(max = 220.dp),
         )
     }
 }

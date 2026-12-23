@@ -51,6 +51,7 @@ import com.carsathi.app.util.Fmt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
@@ -384,6 +385,8 @@ class BookingViewModel(private val c: AppContainer, private val rideId: Long, va
     var detail by mutableStateOf<RideDetail?>(null)
     var seats by mutableIntStateOf(initialSeats)
     var method by mutableStateOf("UPI")
+    /** The saved payment method in use, or null when paying with a new UPI ID / card / cash. */
+    var savedId by mutableStateOf<Long?>(null)
     var upiId by mutableStateOf("")
     var cardNumber by mutableStateOf("")
     var cardExpiry by mutableStateOf("")
@@ -397,6 +400,11 @@ class BookingViewModel(private val c: AppContainer, private val rideId: Long, va
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        // Pre-select the member's first saved payment method so they can book in one tap
+        viewModelScope.launch {
+            val saved = c.wallet.observeMethods(uid).first()
+            if (saved.isNotEmpty() && savedId == null && upiId.isBlank() && cardNumber.isBlank()) useSaved(saved.first())
+        }
         viewModelScope.launch {
             c.rides.observeDetail(rideId, uid).collect { d ->
                 if (d != null && detail == null) {
@@ -419,13 +427,23 @@ class BookingViewModel(private val c: AppContainer, private val rideId: Long, va
 
     fun useSaved(m: PaymentMethodEntity) {
         method = m.type
+        savedId = m.id
+        error = null
         if (m.type == "UPI") upiId = m.details else cardNumber = m.details
+    }
+
+    fun useNew(type: String) {
+        method = type
+        savedId = null
+        error = null
+        if (type == "UPI") upiId = ""
+        if (type == "CARD") cardNumber = ""
     }
 
     fun confirm(done: (String) -> Unit) {
         val d = detail ?: return
         error = null
-        when (method) {
+        if (savedId == null) when (method) {
             "UPI" -> if (!Regex("^[\\w.\\-]{2,}@[a-zA-Z]{2,}$").matches(upiId.trim())) { error = "Enter a valid UPI ID, e.g. name@okaxis"; return }
             "CARD" -> {
                 val digits = cardNumber.filter { it.isDigit() }
@@ -531,14 +549,14 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
                 if (saved.isNotEmpty()) {
                     Text("Saved", style = MaterialTheme.typography.labelMedium, color = CsTheme.colors.subtle)
                     saved.forEach { m ->
-                        ChoiceRow(m.label, (vm.method == m.type) && (vm.upiId == m.details || vm.cardNumber == m.details), { vm.useSaved(m) }, icon = if (m.type == "UPI") Icons.Default.QrCode2 else Icons.Default.CreditCard)
+                        ChoiceRow(m.label, vm.savedId == m.id, { vm.useSaved(m) }, subtitle = "Saved · ready to pay", icon = if (m.type == "UPI") Icons.Default.QrCode2 else Icons.Default.CreditCard)
                     }
                     ThinDivider(Modifier.padding(vertical = 4.dp))
                 }
-                ChoiceRow("UPI", vm.method == "UPI", { vm.method = "UPI" }, subtitle = "GPay, PhonePe, Paytm, BHIM", icon = Icons.Default.QrCode2)
-                if (vm.method == "UPI") CsTextField(vm.upiId, { vm.upiId = it; vm.error = null }, "UPI ID (e.g. name@okaxis)", leading = Icons.Default.AlternateEmail, keyboardType = KeyboardType.Email)
-                ChoiceRow("Debit / credit card", vm.method == "CARD", { vm.method = "CARD" }, subtitle = "Visa, Mastercard, RuPay", icon = Icons.Default.CreditCard)
-                if (vm.method == "CARD") {
+                ChoiceRow(if (saved.isEmpty()) "UPI" else "Another UPI ID", vm.method == "UPI" && vm.savedId == null, { vm.useNew("UPI") }, subtitle = "GPay, PhonePe, Paytm, BHIM", icon = Icons.Default.QrCode2)
+                if (vm.method == "UPI" && vm.savedId == null) CsTextField(vm.upiId, { vm.upiId = it; vm.error = null }, "UPI ID (e.g. name@okaxis)", leading = Icons.Default.AlternateEmail, keyboardType = KeyboardType.Email)
+                ChoiceRow("Debit / credit card", vm.method == "CARD" && vm.savedId == null, { vm.useNew("CARD") }, subtitle = "Visa, Mastercard, RuPay", icon = Icons.Default.CreditCard)
+                if (vm.method == "CARD" && vm.savedId == null) {
                     CsTextField(vm.cardNumber, { vm.cardNumber = it.filter { ch -> ch.isDigit() || ch == ' ' }.take(23); vm.error = null }, "Card number", leading = Icons.Default.CreditCard, keyboardType = KeyboardType.Number)
                     Spacer(Modifier.height(8.dp))
                     Row {
@@ -547,7 +565,7 @@ fun BookingScreen(nav: NavHostController, rideId: Long, fromName: String, toName
                         CsTextField(vm.cardCvv, { vm.cardCvv = it.filter { ch -> ch.isDigit() }.take(4); vm.error = null }, "CVV", Modifier.weight(1f), keyboardType = KeyboardType.NumberPassword, isPassword = true)
                     }
                 }
-                ChoiceRow("Cash to driver", vm.method == "CASH", { vm.method = "CASH" }, subtitle = "Pay the seat price in cash on the day. Service fee is paid online.", icon = Icons.Default.Payments)
+                ChoiceRow("Cash to driver", vm.method == "CASH", { vm.useNew("CASH") }, subtitle = "Pay the seat price in cash on the day. Service fee is paid online.", icon = Icons.Default.Payments)
             }
 
             // 5. Message
